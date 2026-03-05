@@ -1,0 +1,263 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== User & Organization ====================
+
+enum Role {
+  ADMIN
+  ORGANIZATION_STAFF
+  DEPARTMENT_STAFF
+}
+
+model User {
+  id             String        @id @default(cuid())
+  name           String
+  email          String        @unique
+  password       String
+  role           Role          @default(DEPARTMENT_STAFF)
+  permissions    String[]      @default([])
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  measurements PhysiologicalMeasurement[]
+  bsrsRecords  BSRSRecord[]
+  auditLogs    AuditLog[]
+
+  @@map("users")
+}
+
+model Organization {
+  id           String   @id @default(cuid())
+  name         String
+  serviceTypes String[] @default([])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  users User[]
+  cases Case[]
+
+  @@map("organizations")
+}
+
+// ==================== Case Management ====================
+
+enum CaseStatus {
+  PENDING
+  DESIGNATED
+  ACCEPTED
+  CLOSED
+  INELIGIBLE
+  NO_NEED
+  DECEASED
+}
+
+model Case {
+  id          String     @id @default(cuid())
+  status      CaseStatus @default(PENDING)
+  serviceType String
+
+  // 派案資訊
+  assignedOrgId String?
+  assignedOrg   Organization? @relation(fields: [assignedOrgId], references: [id])
+  assignedAt    DateTime?
+
+  // 申請人資訊
+  applicantName  String
+  applicantOrg   String
+  applicantTitle String
+  applicantPhone String
+
+  // 個案資訊
+  clientName        String
+  clientGender      String
+  clientIdNumber    String
+  clientBirthday    DateTime
+  clientAddress     String
+  hasTube           Boolean @default(false)
+  tubeType          String?
+  caregiverName     String?
+  caregiverRelation String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  satisfactionSurveys SatisfactionSurvey[]
+
+  @@map("cases")
+}
+
+model SatisfactionSurvey {
+  id       String @id @default(cuid())
+  caseId   String
+  case     Case   @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  question String
+  score    Int
+
+  createdAt DateTime @default(now())
+
+  @@map("satisfaction_surveys")
+}
+
+// ==================== Medical Organization ====================
+
+model MedicalOrganization {
+  id        String   @id @default(cuid())
+  name      String
+  type      String
+  address   String
+  phone     String?
+  vaccines  String[] @default([])
+  services  String[] @default([])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("medical_organizations")
+}
+
+// ==================== Content Management ====================
+
+model ContentCategory {
+  id        String            @id @default(cuid())
+  name      String
+  parentId  String?
+  parent    ContentCategory?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children  ContentCategory[] @relation("CategoryTree")
+  articles  Article[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@map("content_categories")
+}
+
+model Article {
+  id         String          @id @default(cuid())
+  title      String
+  content    String          @db.Text
+  categoryId String
+  category   ContentCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@map("articles")
+}
+
+// ==================== Chatbot ====================
+
+enum MatchType {
+  EXACT
+  PARTIAL
+}
+
+enum ResponseType {
+  TEXT
+  IMAGE
+  FLEX
+}
+
+model ChatbotRule {
+  id        String            @id @default(cuid())
+  keywords  String[]          @default([])
+  priority  Int               @default(100)
+  matchType MatchType         @default(EXACT)
+  isEnabled Boolean           @default(true)
+  responses ChatbotResponse[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@map("chatbot_rules")
+}
+
+model ChatbotResponse {
+  id      String       @id @default(cuid())
+  type    ResponseType @default(TEXT)
+  content String       @db.Text
+  ruleId  String
+  rule    ChatbotRule  @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  order   Int          @default(0)
+
+  @@map("chatbot_responses")
+}
+
+// ==================== Physiological Measurement ====================
+
+enum MeasurementType {
+  BLOOD_PRESSURE
+  BLOOD_SUGAR
+  BODY_TEMP
+  PULSE
+  BLOOD_OXYGEN
+}
+
+model PhysiologicalMeasurement {
+  id         String          @id @default(cuid())
+  userId     String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       MeasurementType
+  value      Float
+  value2     Float?          // 用於血壓的舒張壓
+  unit       String
+  measuredAt DateTime
+  createdAt  DateTime        @default(now())
+
+  @@map("physiological_measurements")
+}
+
+// ==================== BSRS System ====================
+
+model BSRSRecord {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  q1         Int      // 睡眠困難
+  q2         Int      // 感覺緊張不安
+  q3         Int      // 覺得容易苦惱或動怒
+  q4         Int      // 感覺憂鬱、心情低落
+  q5         Int      // 覺得比不上別人
+  q6         Int?     // 有自殺的想法 (選填)
+  totalScore Int
+  riskLevel  String   // 正常/輕度/中度/重度
+  createdAt  DateTime @default(now())
+
+  @@map("bsrs_records")
+}
+
+// ==================== Contact Info ====================
+
+model ContactInfo {
+  id         String   @id @default(cuid())
+  department String
+  services   String[] @default([])
+  phone      String
+  order      Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("contact_infos")
+}
+
+// ==================== Audit Log ====================
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  operatorId String
+  operator   User     @relation(fields: [operatorId], references: [id])
+  action     String   // CREATE, UPDATE, DELETE
+  tableName  String
+  recordId   String
+  oldData    Json?
+  newData    Json?
+  createdAt  DateTime @default(now())
+
+  @@map("audit_logs")
+}
